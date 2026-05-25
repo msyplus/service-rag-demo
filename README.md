@@ -4,7 +4,7 @@
 
 ## 在线演示
 
-待部署：`https://service-rag-demo.streamlit.app`
+https://service-rag-demo.streamlit.app
 
 ## 业务背景
 
