@@ -218,7 +218,7 @@ def main():
         st.subheader("检索依据")
         hits = st.session_state["last_hits"].copy()
         hits["score"] = hits["score"].map(lambda value: f"{value:.3f}")
-        st.dataframe(hits[["source", "title", "score", "text"]], use_container_width=True, height=280)
+        st.dataframe(hits[["source", "title", "score", "text"]], width='stretch', height=280)
 
         export = {
             "question": st.session_state["last_query"],
@@ -234,7 +234,7 @@ def main():
 
     st.divider()
     st.subheader("知识库预览")
-    st.dataframe(df[["source", "title", "text"]], use_container_width=True, height=260)
+    st.dataframe(df[["source", "title", "text"]], width='stretch', height=260)
 
 
 if __name__ == "__main__":
