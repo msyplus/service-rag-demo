@@ -135,19 +135,47 @@ def retrieve(query: str, df: pd.DataFrame, top_k: int = 3) -> pd.DataFrame:
 
 def generate_answer(query: str, hits: pd.DataFrame) -> str:
     if hits.empty or hits["score"].max() <= 0:
-        return "知识库中没有检索到足够相关的内容。建议补充 SOP、规则说明或历史案例后再查询。"
+        return (
+            "🔴 **证据不足，不强答**\n\n"
+            "知识库中没有检索到足够相关的内容（最高相似度为 0）。\n\n"
+            "**原因分析**：当前问题超出内置知识覆盖范围，或表达方式与知识源差异较大。\n\n"
+            "**建议处理路径**：\n"
+            "1. 补充知识源：上传相关 SOP 或规则文档到知识库\n"
+            "2. 转人工确认：将问题升级给业务专家或主管判断\n"
+            "3. 记录盲区：将此问题标记为知识盲区，推动知识库补充\n\n"
+            "人工确认边界：当前问题缺少可引用依据，不建议直接生成处理结论。"
+        )
 
     best_titles = "、".join(hits["title"].head(3).tolist())
     evidence = "\n".join(
         f"- {row.title}：{row.text}" for row in hits.itertuples(index=False)
     )
+
+    # Check for potential rule conflicts
+    max_score = hits["score"].max()
+    min_score = hits["score"].min()
+    conflict_warning = ""
+    if len(hits) >= 2 and max_score - min_score < 0.1 and max_score > 0:
+        conflict_warning = (
+            "\n\n⚠️ **规则冲突提示**：多个召回片段相似度接近且处理方向可能不一致，"
+            "建议人工确认适用规则后再做判断。"
+        )
+
+    evidence_quality = "较高" if max_score > 0.5 else "中等" if max_score > 0.2 else "较低"
     return (
         f"根据知识库中与“{query}”最相关的内容，建议优先参考：{best_titles}。\n\n"
-        f"可执行回答：\n"
+        f"引用依据：\n{evidence}\n\n"
+        f"判断逻辑：\n"
         f"1. 先确认用户问题的事件类型、影响范围和风险等级。\n"
         f"2. 如果涉及监管投诉、媒体曝光、批量异常或明确时限承诺，应按高风险/需升级场景处理。\n"
         f"3. 输出方案时需要说明依据、下一步动作和回复时限，保证服务闭环。\n\n"
-        f"引用依据：\n{evidence}"
+        f"建议动作：\n"
+        f"- 使用召回到的 SOP 或风险规则作为回复依据。\n"
+        f"- 明确下一步处理动作、责任角色和回复时间。\n"
+        f"- 如果存在规则冲突、证据不足或高风险升级，应转人工确认。\n\n"
+        f"证据质量评估：召回相似度 **{max_score:.3f}**（{evidence_quality}）\n"
+        f"人工确认边界：RAG 只提供依据检索和处理建议，不替代人工最终判断；涉及赔付、监管、舆情、隐私或高风险争议时，应保留人工复核。"
+        f"{conflict_warning}"
     )
 
 
@@ -155,8 +183,58 @@ def render_header():
     st.title("客服 SOP 知识库问答")
     st.caption("轻量 RAG 原型 | 默认无需 API Key | 文档切分 → 检索 → 引用依据 → 结构化回答")
     st.info(
-        "面试展示建议：先用内置 SOP 问一个风险或质检问题，展示检索来源和回答；再说明后续可接入向量数据库和大模型生成。"
+        "业务定位：把分散在 SOP、风险规则、质检标准里的依据检索出来，并转成处理建议、人工确认边界和可复盘记录。"
+        " 本 Demo 是轻量 RAG 原型，不包装成企业级 RAG 系统，它展示的是知识依据、引用追溯和人工确认边界。"
     )
+
+    # 知识源治理说明
+    with st.expander("📚 知识源治理说明", expanded=False):
+        st.markdown("""
+        | 维度 | 说明 |
+        |------|------|
+        | 知识源版本 | 当前内置 10 条知识片段（退改签 SOP / 风险预警 SOP / 质检标准 / 摘要规范） |
+        | 更新时间 | 内置知识初始版本 2026-05 |
+        | 适用范围 | 模拟服务运营场景中的标准处理流程，覆盖退改签、风险预警、质检评估和事件摘要 |
+        | 过期风险 | 内置知识为静态演示版本，实际部署需对接业务系统定期同步和审核 |
+
+        **治理要求：** 生产环境知识库需建立版本管理、变更审批、过期提醒和来源追溯机制。
+        """)
+
+    # 证据不足 + 规则冲突处理
+    with st.expander("🔍 证据不足与规则冲突处理", expanded=False):
+        st.markdown("""
+        **证据不足不强答原则**
+
+        当检索到的知识片段最高相似度低于阈值时（当前系统阈值：相似度 ≤ 0），系统不生成处理结论，而是输出：
+
+        > "知识库中没有检索到足够相关的内容。当前问题缺少可引用依据，不建议直接生成处理结论。建议先补充 SOP、规则说明、历史案例或升级给业务专家确认。"
+
+        **规则冲突处理**
+
+        当召回的知识片段中存在相互矛盾的规则时（例如：同一场景不同 SOP 给出不同处理建议）：
+
+        1. **冲突识别**：对比召回片段中的处理方向是否一致
+        2. **提示人工确认**：不自动选择其中一条，而是将冲突内容一起展示给用户
+        3. **升级路径**：标记为"需人工确认"，由业务专家或主管判断适用规则
+        4. **冲突回溯**：定期梳理冲突规则，推动上游 SOP 统一
+
+        **核心原则：** RAG 只提供依据检索和处理建议，不替代人工最终判断；涉及赔付、监管、舆情、隐私或高风险争议时，应保留人工复核。
+        """)
+
+
+def render_business_frame():
+    with st.expander("产品思维：业务需求如何拆成 RAG 功能", expanded=True):
+        st.markdown(
+            """
+            | 产品拆解层 | 设计说明 |
+            |---|---|
+            | 业务场景 | 一线员工和主管需要快速找到 SOP、风险规则、质检标准中的依据 |
+            | 功能需求 | 不只回答问题，还要展示引用来源、判断逻辑、建议动作和人工确认边界 |
+            | AI/工具调配 | TF-IDF 检索负责稳定召回依据；模板生成负责结构化回答；人工负责高风险或证据不足场景 |
+            | 输出设计 | 回答正文、检索依据表、JSON 问答记录下载 |
+            | 验证指标 | 看召回片段是否相关、回答是否引用依据、是否明确人工复核边界 |
+            """
+        )
 
 
 def render_sidebar() -> list[KnowledgeChunk]:
@@ -180,6 +258,7 @@ def render_sidebar() -> list[KnowledgeChunk]:
 
 def main():
     render_header()
+    render_business_frame()
     chunks = render_sidebar()
     df = build_dataframe(chunks)
 
